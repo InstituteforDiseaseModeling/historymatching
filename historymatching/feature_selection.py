@@ -146,8 +146,10 @@ class AutoFeatureSelection(FeatureSelectionStrategy):
         Args:
             method: Statistical method for ranking features ('fano', 'var', 'mean', etc.)
             threshold: Minimum threshold value for the metric (optional)
-            cooldown_period: Number of recent selections to track for avoiding repetition
-            correlation_threshold: Maximum correlation allowed with recent selections
+            cooldown_period: Number of waves after a feature is selected during which it
+                is not selected again (1: never the same feature two waves in a row)
+            correlation_threshold: Maximum correlation allowed with the features selected
+                in those waves
             max_features: Maximum number of features to select per iteration
         """
         self.method = method
@@ -156,8 +158,11 @@ class AutoFeatureSelection(FeatureSelectionStrategy):
         self.correlation_threshold = correlation_threshold
         self.max_features = max_features
         
-        # History tracking (instance-level for clean encapsulation)
+        # History tracking (instance-level for clean encapsulation): the features
+        # selected in the last cooldown_period waves, oldest first, and how many
+        # each of those waves added
         self.history = []
+        self._wave_sizes: List[int] = []
     
     def select_features(self, simulation_results: pd.DataFrame, 
                        observations: ObservationData,
@@ -315,21 +320,38 @@ class AutoFeatureSelection(FeatureSelectionStrategy):
             logger.info(f"  SELECTED: {f} (score={score:.2f}, mean_z={mean_z:.2f}, std_z={std_z:.2f})")
         
         # Update instance history
-        self.history.extend(selected_features)
-        
-        # Maintain history size
-        while (len(self.history) > self.cooldown_period or
-               len(self.history) >= len(common_features)):
-            self.history.pop(0)
+        self._update_history(selected_features, len(common_features))
         
         return selected_features
     
     def get_strategy_name(self) -> str:
         return f"Auto Selection (method={self.method}, max={self.max_features})"
     
+    def _update_history(self, selected_features: List[str], n_features: int) -> None:
+        """Add a wave's selection and keep only the last cooldown_period waves."""
+        # Entries added to self.history by hand (e.g. rebuilt after a resume)
+        # count as one older wave
+        untracked = len(self.history) - sum(self._wave_sizes)
+        if untracked > 0:
+            self._wave_sizes.insert(0, untracked)
+
+        self.history.extend(selected_features)
+        self._wave_sizes.append(len(selected_features))
+
+        while len(self._wave_sizes) > self.cooldown_period:
+            del self.history[:self._wave_sizes.pop(0)]
+
+        # Never let the cooldown exclude every candidate feature
+        while self.history and len(self.history) >= n_features:
+            self.history.pop(0)
+            self._wave_sizes[0] -= 1
+            if self._wave_sizes[0] == 0:
+                self._wave_sizes.pop(0)
+
     def reset_history(self):
         """Reset the selection history (useful for testing or restarting)."""
         self.history.clear()
+        self._wave_sizes.clear()
 
 
 class InteractiveFeatureSelection(FeatureSelectionStrategy):
