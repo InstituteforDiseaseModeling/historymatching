@@ -388,6 +388,56 @@ class TestAutoFeatureSelection:
         with pytest.raises(ValueError, match="None of the simulator's output columns match"):
             selector.select_features(simulation_results, observations, iteration=1)
     
+    @staticmethod
+    def _ranked_outputs():
+        """12 independent outputs whose ranking is the same every wave (#286)."""
+        rng = np.random.default_rng(0)
+        names = [f"f{i}" for i in range(12)]
+        sims = pd.DataFrame({n: rng.normal(0, 12 - i, 500) for i, n in enumerate(names)})
+        obs = hm.ObservationData({n: (0.0, 1.0) for n in names})
+        return sims, obs
+
+    @pytest.mark.parametrize("cooldown_period, expected", [
+        (1, [["f0", "f1", "f2"], ["f3", "f4", "f5"], ["f0", "f1", "f2"]]),
+        (2, [["f0", "f1", "f2"], ["f3", "f4", "f5"], ["f6", "f7", "f8"]]),
+    ])
+    def test_cooldown_period_counts_waves(self, cooldown_period, expected):
+        """A feature selected in a wave is not selected again for cooldown_period waves,
+        however many features each wave selects."""
+        sims, obs = self._ranked_outputs()
+        selector = hm.AutoFeatureSelection(
+            method="mean_sq_z", max_features=3, cooldown_period=cooldown_period
+        )
+        waves = [selector.select_features(sims, obs, iteration=w) for w in (1, 2, 3)]
+        assert waves == expected
+
+    def test_cooldown_period_single_feature_unchanged(self):
+        """With one feature per wave, waves and selections are the same count."""
+        sims, obs = self._ranked_outputs()
+        selector = hm.AutoFeatureSelection(method="mean_sq_z", cooldown_period=2)
+        waves = [selector.select_features(sims, obs, iteration=w) for w in (1, 2, 3, 4)]
+        assert waves == [["f0"], ["f1"], ["f2"], ["f0"]]
+
+    def test_history_set_by_hand_counts_as_one_wave(self):
+        """History rebuilt by hand (e.g. after a resume) is one wave in the cooldown."""
+        sims, obs = self._ranked_outputs()
+        selector = hm.AutoFeatureSelection(
+            method="mean_sq_z", max_features=3, cooldown_period=1
+        )
+        selector.history.extend(["f0", "f1", "f2"])
+        assert selector.select_features(sims, obs, iteration=2) == ["f3", "f4", "f5"]
+        assert selector.select_features(sims, obs, iteration=3) == ["f0", "f1", "f2"]
+
+    def test_cooldown_never_excludes_every_feature(self):
+        """With fewer features than the cooldown would hold, a feature stays eligible."""
+        sims, obs = self._ranked_outputs()
+        sims, obs = sims[["f0", "f1"]], hm.ObservationData({"f0": (0.0, 1.0), "f1": (0.0, 1.0)})
+        selector = hm.AutoFeatureSelection(
+            method="mean_sq_z", max_features=2, cooldown_period=3
+        )
+        for wave in (1, 2, 3):
+            assert selector.select_features(sims, obs, iteration=wave)
+
     def test_reset_history(self):
         """Test resetting selection history."""
         selector = hm.AutoFeatureSelection()

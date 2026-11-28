@@ -1,5 +1,13 @@
 # What's new
 
+## Version 2.3.0 (2026-11-28)
+
+### Fixes
+
+- **`AutoFeatureSelection(cooldown_period=N)` counts waves, not selected features.** A feature selected in a wave is not selected again in the next N waves, however many features each wave selects. Before, the history kept the last N features, so with `max_features > 1` a wave's features could be selected again in the very next wave unless `cooldown_period >= max_features`: with `max_features=3, cooldown_period=1`, a wave that selected `[a, b, c]` left only `c` in cooldown. The correlation check against recent selections uses the same window of waves. The safeguard that keeps at least one feature eligible is unchanged. With `max_features=1`, the default, the two counts are the same and results do not change; with `max_features > 1`, selections can change. History entries added by hand (for example, rebuilt after a resume) count as one wave. (#286)
+
+---
+
 ## Version 2.2.0 (2026-11-09)
 
 ### Changed defaults
