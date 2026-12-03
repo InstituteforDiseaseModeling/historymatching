@@ -131,6 +131,7 @@ class GPR(BaseEmulator):
             )
 
         self.training_complete = True
+        self._posterior = None  # built on the first predict, from the trained parameters
         ls = self.model.kernel.lengthscales.numpy()
         noise = float(self.model.likelihood.variance.numpy())
         logger.info(f"    GPR training complete — noise={noise:.4f}, "
@@ -139,14 +140,44 @@ class GPR(BaseEmulator):
         return
 
     
+    def _parameter_key(self) -> tuple:
+        """The model's current parameter values, to tell when a cached posterior is stale."""
+        return tuple(np.asarray(p.numpy()).tobytes() for p in self.model.parameters)
+
+    def _get_posterior(self):
+        """GPflow's cached posterior, rebuilt only when the model's parameters change.
+
+        ``GPR.predict_f`` refactorizes the training covariance on every call; the
+        posterior object factorizes it once, so repeated predictions (the NROY filter
+        calls ``predict`` many times per wave) reuse it.
+        """
+        key = self._parameter_key()
+        posterior = getattr(self, "_posterior", None)
+        if posterior is None or getattr(self, "_posterior_key", None) != key:
+            posterior = self.model.posterior()
+            self._posterior = posterior
+            self._posterior_key = key
+        return posterior
+
+    def __getstate__(self):
+        """Leave the cached posterior out of pickles; it is rebuilt on the next predict."""
+        state = self.__dict__.copy()
+        state.pop("_posterior", None)
+        state.pop("_posterior_key", None)
+        return state
+
     def predict(self, x: pd.DataFrame) -> EmulationResults:
         """Predict an output using the trained emulator."""
 
 
         # Normalize inputs using training-set min/range
         x_gpf = self._normalize_x(x)
-        f_mean_z, f_var_z = self.model.predict_f(x_gpf, full_cov=False)
-        y_mean_z, y_var_z = self.model.predict_y(x_gpf)
+        # One latent prediction from the cached posterior. The likelihood is Gaussian,
+        # so the observation mean equals the latent mean and its variance adds the
+        # noise variance: what predict_y computes, without calling predict_f again.
+        f_mean_z, f_var_z = self._get_posterior().predict_f(x_gpf, full_cov=False)
+        y_mean_z = f_mean_z
+        y_var_z = f_var_z + self.model.likelihood.variance
 
         # Convert to numpy arrays and flatten for pandas compatibility
         def to_flat(tensor_or_array):

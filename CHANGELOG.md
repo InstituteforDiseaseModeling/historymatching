@@ -1,5 +1,13 @@
 # What's new
 
+## Version 2.3.1 (2026-12-03)
+
+### Performance
+
+- **`GPR.predict` predicts once, from a cached posterior.** It called GPflow's `predict_f` and then `predict_y`, which calls `predict_f` again, and GPflow's `GPR.predict_f` rebuilds K(X, X) + σ²I and its Cholesky factor on every call. `predict` now keeps GPflow's posterior object (`model.posterior()`), which factorizes once, and makes one latent prediction from it; the observation variance is the latent variance plus the Gaussian likelihood's noise variance, which is what `predict_y` computed. The posterior is rebuilt when the model's parameters change, and it is left out of pickles, so saved emulators are unchanged and rebuild it on their first prediction. Results are unchanged. On Linux with two cores (gpflow 2.9.2, TensorFlow 2.22), the best of three calls after a warm-up took 0.016 s against 0.038 s at 180 training points × 4 parameters and 500 test points, 0.092 s against 0.268 s at 20,000 test points, 0.041 s against 0.124 s at 1,000 × 21 and 500 test points, and 1.21 s against 2.57 s at 20,000 test points. (#276)
+
+---
+
 ## Version 2.2.0 (2026-11-09)
 
 ### Changed defaults

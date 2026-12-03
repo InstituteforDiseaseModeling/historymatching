@@ -21,8 +21,8 @@ All the public building blocks are available at the top level (e.g.
 import from submodules.
 """
 
-__version__ = "2.2.0"
-__versiondate__ = "2026-11-09"
+__version__ = "2.3.1"
+__versiondate__ = "2026-12-03"
 
 from .iteration_result import IterationResult  # noqa: F401 isort: skip
 from .parameter_space import ParameterSpace  # noqa: F401 isort: skip
