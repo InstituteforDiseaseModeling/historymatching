@@ -1382,6 +1382,17 @@ class HistoryMatching:
         to draw a fresh, larger set filtered through the current emulator bank.
         No new simulations are run — only fast emulator predictions are used.
 
+        The samples are a design, not always a uniform sample of the NROY space.
+        When LHS rejection cannot fill a wave's design, `generate_nroy_design`
+        escalates to ray sampling and importance-sampling proposals, and both
+        clip their proposals to the parameter bounds. Points that the emulators
+        accept on a bound then stay in the design, so after an escalation the
+        returned samples (and `nroy_samples.csv`) pile up at the bounds and give
+        spikes there in marginal and pair plots. That suits a design, which
+        probes where the plausible region meets the prior box, but not a
+        uniform sample: for NROY volume estimates or as candidates for a later
+        Bayesian step, draw with `method='lhs'`.
+
         Args:
             n: Number of NROY samples to return.  If None, returns the
                pre-computed set from the last committed wave.

@@ -102,6 +102,14 @@ def generate_nroy_design(
     -------
     pd.DataFrame
         Up to *n_points* rows of NROY parameter samples.
+
+    Notes
+    -----
+    Ray sampling and the importance-sampling proposals clip their points to
+    the parameter bounds (`np.clip`), so once `'auto'` escalates, or with
+    `'ray'`, accepted points can lie exactly on a bound. The result is then a
+    space-filling design that reaches the edges of the plausible region, not a
+    uniform sample of it. Use `method='lhs'` for a uniform sample.
     """
     if sampling_strategy is None:
         sampling_strategy = SamplingStrategyFactory.create('lhs')
